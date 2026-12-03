@@ -719,29 +719,25 @@
     var idx = leer(CLAVE_INDICE, null);
     if (idx) { idx.r.push(reg); guardar(CLAVE_INDICE, idx); }
   }
-  function unaLetraDistinta(a, b) {
-    if (b.length < 5 || a.length !== b.length) return false;
-    for (var i = 0, dif = 0; i < a.length; i++) if (a[i] !== b[i] && ++dif > 1) return false;
-    return dif === 1;
-  }
   // Busca igual que la hoja. Si se pasan resultados de la hoja, solo les suma lo que está por enviarse.
   function buscarLocal(q, deLaHoja) {
     var lista;
-    if (deLaHoja) lista = deLaHoja.slice();
+    // Patentes: solo la EXACTA (nada de parecidas, para no confundir un vehículo con otro).
+    if (deLaHoja) lista = deLaHoja.filter(function (r) { return r.exacta; });
     else {
       var idx = leer(CLAVE_INDICE, null);
       if (!idx || !idx.r) return null;
       lista = [];
       idx.r.forEach(function (r) {
         var n = r[0];
-        if (n.indexOf(q) === -1 && !unaLetraDistinta(n, q)) return;
+        if (n !== q) return;
         lista.push({ patente: n, nombre: r[1], telefono: r[2], telefono2: r[3], empresa: r[4], hoja: r[5], fila: r[6], exacta: n === q });
       });
     }
     // Los registros que todavía se están enviando también aparecen (arriba de todo).
     cola().forEach(function (d) {
       var n = limpiarPatente(d.patente);
-      if (n.indexOf(q) === -1 && !unaLetraDistinta(n, q)) return;
+      if (n !== q) return;
       lista.push({ patente: n, nombre: d.nombre, telefono: d.telefono, telefono2: "", empresa: d.empresa, hoja: "patentes", fila: 0, exacta: n === q });
     });
     lista.sort(function (a, b) {
@@ -953,7 +949,7 @@
     if (modoBusqueda === "nombre") { buscarPorNombre(); return; }
     var q = limpiarPatente($("qPatente").value);
     $("errorBuscar").textContent = "";
-    if (q.length < 3) { $("errorBuscar").textContent = "Escribe al menos 3 caracteres de la patente."; return; }
+    if (q.length < 5) { $("errorBuscar").textContent = "Escribe la patente completa (ej: ABCD12)."; return; }
     if (!apiLista()) { $("errorBuscar").textContent = "Falta configurar el link de la hoja (config.js)."; return; }
     if (!revisarClave()) return;
     $("qPatente").blur();
