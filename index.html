@@ -338,6 +338,13 @@
   var CLAVE_COLA = "avanzada_pendientes";
   var CLAVE_EMP = "avanzada_empresas";
   var CLAVE_EQUIPO = "avanzada_clave";
+  // Si se cambió la hoja (otro link de Apps Script), borrar la lista de patentes de la hoja anterior.
+  try {
+    if (localStorage.getItem("avanzada_api") !== API) {
+      localStorage.removeItem("avanzada_indice");
+      localStorage.setItem("avanzada_api", API);
+    }
+  } catch (e) {}
   var $ = function (id) { return document.getElementById(id); };
   var ICO_FLECHA = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
   var ICO_LUPA = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>';
