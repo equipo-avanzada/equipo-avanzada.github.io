@@ -107,8 +107,12 @@
   nav.tabs button[aria-selected="true"] svg{stroke:var(--rojo)}
   .campo[hidden]{display:none}
   #notaBusqueda:empty{display:none}
-  button.cambiar-modo{align-self:center;margin:-6px 0 -4px;padding:6px 12px;border:0;background:none;color:var(--rojo-osc);font-family:var(--texto);font-size:15px;font-weight:700;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
-  footer{padding:20px 24px 16px;text-align:center;font-size:12px;color:var(--gris2);letter-spacing:.04em}
+  /* Botón para cambiar entre patente y nombre */
+  .fila-modo{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:-8px}
+  button.chip-modo{display:inline-flex;align-items:center;gap:7px;height:38px;padding:0 14px 0 12px;border:1.5px solid rgba(204,0,0,.22);border-radius:999px;background:linear-gradient(180deg,#FFF5F5,#FBE4E4);color:var(--rojo-osc);font-family:var(--texto);font-size:14px;font-weight:700;letter-spacing:.01em;box-shadow:0 2px 6px rgba(204,0,0,.12);cursor:pointer;transition:transform .12s ease,box-shadow .12s ease}
+  button.chip-modo:active{transform:scale(.96);box-shadow:0 1px 3px rgba(204,0,0,.12)}
+  button.chip-modo #icoModo{display:flex;align-items:center;justify-content:center;width:24px;height:24px;margin-left:-4px;border-radius:50%;background:var(--rojo);color:#fff}
+  button.chip-modo .flechas{opacity:.6}  footer{padding:20px 24px 16px;text-align:center;font-size:12px;color:var(--gris2);letter-spacing:.04em}
 
   /* ── Instalar (iPhone / Android en el navegador) ── */
   /* ── Pegar datos copiados ── */
@@ -218,18 +222,24 @@
     <section class="card">
       <h2>Buscar vehículo</h2>
       <form id="formBuscar" novalidate>
+        <!-- Título del campo a la izquierda y botón para cambiar de modo a la derecha -->
+        <div class="fila-modo">
+          <label id="lblModo" for="qPatente">Patente</label>
+          <button type="button" class="chip-modo" id="btnModo" aria-label="Cambiar a buscar por nombre">
+            <span id="icoModo"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg></span>
+            <span id="txtModo">Por nombre</span>
+            <svg class="flechas" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4L3 8l4 4M3 8h13M17 20l4-4-4-4M21 16H8"/></svg>
+          </button>
+        </div>
         <div class="campo" id="campoPatente">
-          <label for="qPatente">Patente</label>
           <div class="placa">
             <div class="pais">CL</div>
             <input id="qPatente" type="text" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" maxlength="8" placeholder="ABCD12" enterkeyhint="search">
           </div>
         </div>
         <div class="campo" id="campoNombre" hidden>
-          <label for="qNombre">Nombre de la persona</label>
           <input id="qNombre" name="avz-q" class="fld" type="text" autocomplete="off" autocorrect="off" spellcheck="false" autocapitalize="words" placeholder="Ej: Juan Pérez" enterkeyhint="search">
         </div>
-        <button type="button" class="cambiar-modo" id="btnModo">Buscar por nombre</button>
         <div class="error" id="errorBuscar" role="alert"></div>
         <div class="estado-envio" id="notaBusqueda" aria-live="polite"></div>
         <button class="prim" type="submit" id="btnBuscar">
@@ -854,11 +864,18 @@
   /* ───── Buscar por nombre ───── */
   // Un solo botón cambia entre buscar por patente y buscar por nombre.
   var modoBusqueda = "patente";
+  var ICO_PERSONA = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>';
+  var ICO_PATENTE = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6.5" width="19" height="11" rx="2"/><path d="M6.5 12h3M12 12h5.5"/></svg>';
   $("btnModo").addEventListener("click", function () {
     modoBusqueda = modoBusqueda === "patente" ? "nombre" : "patente";
     var nombre = modoBusqueda === "nombre";
     $("campoPatente").hidden = nombre; $("campoNombre").hidden = !nombre;
-    $("btnModo").textContent = nombre ? "Buscar por patente" : "Buscar por nombre";
+    // El botón muestra a qué modo se cambia: persona → "Por nombre", patente → "Por patente".
+    $("lblModo").textContent = nombre ? "Nombre de la persona" : "Patente";
+    $("lblModo").setAttribute("for", nombre ? "qNombre" : "qPatente");
+    $("txtModo").textContent = nombre ? "Por patente" : "Por nombre";
+    $("icoModo").innerHTML = nombre ? ICO_PATENTE : ICO_PERSONA;
+    $("btnModo").setAttribute("aria-label", nombre ? "Cambiar a buscar por patente" : "Cambiar a buscar por nombre");
     $("errorBuscar").textContent = ""; notaBusqueda(""); $("resultados").innerHTML = "";
     ++turnoBusqueda;
     (nombre ? $("qNombre") : $("qPatente")).focus();
