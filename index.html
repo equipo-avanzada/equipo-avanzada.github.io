@@ -105,6 +105,9 @@
   nav.tabs button svg{stroke:#7A7672}
   nav.tabs button[aria-selected="true"]{color:var(--rojo)}
   nav.tabs button[aria-selected="true"] svg{stroke:var(--rojo)}
+  .campo[hidden]{display:none}
+  #notaBusqueda:empty{display:none}
+  button.cambiar-modo{align-self:center;margin:-6px 0 -4px;padding:6px 12px;border:0;background:none;color:var(--rojo-osc);font-family:var(--texto);font-size:15px;font-weight:700;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
   footer{padding:20px 24px 16px;text-align:center;font-size:12px;color:var(--gris2);letter-spacing:.04em}
 
   /* ── Instalar (iPhone / Android en el navegador) ── */
@@ -215,13 +218,18 @@
     <section class="card">
       <h2>Buscar vehículo</h2>
       <form id="formBuscar" novalidate>
-        <div class="campo">
+        <div class="campo" id="campoPatente">
           <label for="qPatente">Patente</label>
           <div class="placa">
             <div class="pais">CL</div>
             <input id="qPatente" type="text" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" maxlength="8" placeholder="ABCD12" enterkeyhint="search">
           </div>
         </div>
+        <div class="campo" id="campoNombre" hidden>
+          <label for="qNombre">Nombre de la persona</label>
+          <input id="qNombre" name="avz-q" class="fld" type="text" autocomplete="off" autocorrect="off" spellcheck="false" autocapitalize="words" placeholder="Ej: Juan Pérez" enterkeyhint="search">
+        </div>
+        <button type="button" class="cambiar-modo" id="btnModo">Buscar por nombre</button>
         <div class="error" id="errorBuscar" role="alert"></div>
         <div class="estado-envio" id="notaBusqueda" aria-live="polite"></div>
         <button class="prim" type="submit" id="btnBuscar">
@@ -685,14 +693,17 @@
   var cargandoIndice = false, turnoBusqueda = 0;
   var ESPERA_BUSQUEDA = 350; // ms con "Buscando patente…" cuando la lista está en el teléfono
 
+  // Devuelve una promesa: true si se trajo una lista nueva de la hoja, "clave" si la clave no sirve.
   function cargarIndice(forzar) {
-    if (!apiLista() || !claveVigente() || cargandoIndice) return;
+    if (!apiLista() || !claveVigente() || cargandoIndice) return Promise.resolve(false);
     var idx = leer(CLAVE_INDICE, null);
-    if (!forzar && idx && Date.now() - idx.t < FRESCURA_INDICE) return;
+    if (!forzar && idx && Date.now() - idx.t < FRESCURA_INDICE) return Promise.resolve(false);
     cargandoIndice = true;
-    api({ accion: "indice" }).then(function (j) {
-      if (j && j.ok && j.registros) guardar(CLAVE_INDICE, { t: Date.now(), r: j.registros });
-    }).catch(function () {}).then(function () { cargandoIndice = false; });
+    return api({ accion: "indice" }).then(function (j) {
+      if (j && j.ok && j.registros) { guardar(CLAVE_INDICE, { t: Date.now(), r: j.registros }); return true; }
+      return false;
+    }, function (e) { return e && e.message === "clave" ? "clave" : false; })
+      .then(function (r) { cargandoIndice = false; return r; });
   }
   function sumarAlIndice(reg) {
     var idx = leer(CLAVE_INDICE, null);
@@ -741,7 +752,7 @@
   /* ───── Buscar ───── */
   function cargandoBusqueda(si) {
     $("btnBuscar").disabled = si;
-    $("btnBuscarTxt").textContent = si ? "Buscando patente…" : "Buscar";
+    $("btnBuscarTxt").textContent = si ? (modoBusqueda === "nombre" ? "Buscando nombre…" : "Buscando patente…") : "Buscar";
     $("btnBuscarIco").innerHTML = si ? SPIN : ICO_LUPA;
   }
 
@@ -840,8 +851,89 @@
     if (j.total > lista.length) box.appendChild(el("div", "estado", "Mostrando " + lista.length + " de " + j.total + ". Escribe la patente completa para afinar."));
   }
 
+  /* ───── Buscar por nombre ───── */
+  // Un solo botón cambia entre buscar por patente y buscar por nombre.
+  var modoBusqueda = "patente";
+  $("btnModo").addEventListener("click", function () {
+    modoBusqueda = modoBusqueda === "patente" ? "nombre" : "patente";
+    var nombre = modoBusqueda === "nombre";
+    $("campoPatente").hidden = nombre; $("campoNombre").hidden = !nombre;
+    $("btnModo").textContent = nombre ? "Buscar por patente" : "Buscar por nombre";
+    $("errorBuscar").textContent = ""; notaBusqueda(""); $("resultados").innerHTML = "";
+    ++turnoBusqueda;
+    (nombre ? $("qNombre") : $("qPatente")).focus();
+  });
+
+  // Coincide si cada palabra escrita es el comienzo de alguna palabra del nombre:
+  // "juan ota" encuentra a "Juan Otaegui"; "perez" encuentra a "Pérez".
+  function coincideNombre(nombre, palabras) {
+    var partes = clave(nombre).split(" ");
+    return palabras.every(function (p) { return partes.some(function (n) { return n.indexOf(p) === 0; }); });
+  }
+  function buscarNombreLocal(texto) {
+    var idx = leer(CLAVE_INDICE, null);
+    if (!idx || !idx.r) return null;
+    var palabras = clave(texto).split(" ").filter(Boolean), lista = [];
+    idx.r.forEach(function (r) {
+      if (r[1] && coincideNombre(r[1], palabras)) lista.push({ patente: r[0], nombre: r[1], telefono: r[2], telefono2: r[3], empresa: r[4], hoja: r[5], fila: r[6] });
+    });
+    cola().forEach(function (d) {
+      if (coincideNombre(d.nombre, palabras)) lista.push({ patente: limpiarPatente(d.patente), nombre: d.nombre, telefono: d.telefono, telefono2: "", empresa: d.empresa, hoja: "patentes", fila: 0 });
+    });
+    lista.sort(function (a, b) { return (b.fila || Infinity) - (a.fila || Infinity); }); // más nuevo primero
+    return lista;
+  }
+  function pintarNombres(lista, texto) {
+    var box = $("resultados"); box.innerHTML = "";
+    if (!lista.length) {
+      var v = el("div", "vacio");
+      v.appendChild(el("b", null, "No está en la PDA"));
+      v.appendChild(document.createTextNode("No hay nadie llamado «" + texto + "» en la hoja."));
+      box.appendChild(v);
+      return;
+    }
+    box.appendChild(el("div", "seccion", lista.length === 1 ? "Resultado" : lista.length + " resultados (más nuevo primero)"));
+    lista.slice(0, 60).forEach(function (r) { box.appendChild(tarjeta(r, "")); });
+    if (lista.length > 60) box.appendChild(el("div", "estado", "Mostrando 60 de " + lista.length + ". Escribe el nombre completo para afinar."));
+  }
+  function buscarPorNombre() {
+    var texto = $("qNombre").value.trim().replace(/\s+/g, " ");
+    $("errorBuscar").textContent = "";
+    if (clave(texto).replace(/ /g, "").length < 3) { $("errorBuscar").textContent = "Escribe al menos 3 letras del nombre."; return; }
+    if (!apiLista()) { $("errorBuscar").textContent = "Falta configurar el link de la hoja (config.js)."; return; }
+    if (!revisarClave()) return;
+    $("qNombre").blur();
+    var turno = ++turnoBusqueda, mostrado = false;
+    function vigente() { return turno === turnoBusqueda; }
+    cargandoBusqueda(true);
+    $("resultados").innerHTML = ""; notaBusqueda("");
+
+    // 1) Con la lista del teléfono, sale casi al instante.
+    var local = buscarNombreLocal(texto);
+    if (local) setTimeout(function () {
+      if (!vigente() || mostrado) return;
+      mostrado = true; cargandoBusqueda(false); pintarNombres(local, texto);
+    }, ESPERA_BUSQUEDA);
+
+    // 2) Por detrás, renovar la lista con la hoja por si alguien agregó algo recién.
+    cargarIndice(true).then(function (r) {
+      if (!vigente()) return;
+      if (r === "clave") { cargandoBusqueda(false); pedirClave("Ingresa la clave del equipo para buscar.", true); return; }
+      var nueva = buscarNombreLocal(texto);
+      if (!nueva) { // no hay lista en el teléfono y no se pudo traer
+        cargandoBusqueda(false);
+        $("errorBuscar").textContent = navigator.onLine === false ? "Sin señal. Intenta de nuevo cuando tengas internet." : "No se pudo conectar con la hoja.";
+        return;
+      }
+      if (!mostrado) { mostrado = true; cargandoBusqueda(false); pintarNombres(nueva, texto); }
+      else if (JSON.stringify(nueva) !== JSON.stringify(local)) pintarNombres(nueva, texto);
+      if (r !== true && navigator.onLine === false) setTimeout(function () { if (vigente()) notaBusqueda("sin-senal"); }, ESPERA_BUSQUEDA);
+    });
+  }
+
   $("formBuscar").addEventListener("submit", function (ev) {
     ev.preventDefault();
+    if (modoBusqueda === "nombre") { buscarPorNombre(); return; }
     var q = limpiarPatente($("qPatente").value);
     $("errorBuscar").textContent = "";
     if (q.length < 3) { $("errorBuscar").textContent = "Escribe al menos 3 caracteres de la patente."; return; }
