@@ -140,6 +140,16 @@
   .hp-item .txt b{display:block;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .hp-item .txt span{color:var(--gris2)}
   body.hoja-abierta{overflow:hidden}
+  /* Ventana "Ya está en la PDA" */
+  .aviso-ico{background:#FFF1D6}
+  .dup-item{display:flex;align-items:flex-start;gap:12px;padding:12px 14px;border:1.5px solid var(--linea);border-radius:14px;background:#fff}
+  .dup-item .pat{flex:none;font-family:var(--display);font-weight:700;font-size:18px;letter-spacing:.12em;border:2px solid var(--tinta);border-radius:7px;padding:1px 8px}
+  .dup-item .txt{min-width:0;font-size:14px;line-height:1.35}
+  .dup-item .txt b{display:block;font-size:15px}
+  .dup-item .txt span{color:var(--gris2)}
+  .dup-item .coincide{display:inline-block;margin-top:5px;font-size:12px;font-weight:700;color:#8A5300;background:#FFF1D6;border-radius:999px;padding:2px 9px}
+  .dup-pregunta{margin:16px 0 14px;font-size:16px;font-weight:700}
+  .info-neutra{font-size:13px;font-weight:600;color:var(--gris)}
   #instalar{position:fixed;inset:0;z-index:50;background:var(--fondo);overflow-y:auto;display:none}
   #instalar.on{display:block}
   body.instalando{overflow:hidden}
@@ -277,6 +287,21 @@
 
   <footer>Equipo Avanzada · Santander Arena</footer>
 </main>
+
+<!-- ═════════ YA ESTÁ EN LA PDA ═════════ -->
+<div id="hojaDup" class="hoja-fondo" role="dialog" aria-modal="true" aria-labelledby="dupTitulo">
+  <div class="hoja">
+    <div class="hoja-ico aviso-ico" aria-hidden="true">
+      <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#B26A00" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l10 18H2z"/><path d="M12 10v4M12 17.5v.5"/></svg>
+    </div>
+    <h3 id="dupTitulo">Ya está en la PDA</h3>
+    <p class="hoja-sub" id="dupSub"></p>
+    <div id="dupLista" class="hp-lista"></div>
+    <p class="dup-pregunta">¿Quieres agregarlo de todas maneras?</p>
+    <button type="button" class="prim" id="dupNo">No, no agregar</button>
+    <button type="button" class="sec" id="dupSi">Sí, agregar de todas maneras</button>
+  </div>
+</div>
 
 <!-- ═════════ DATOS COPIADOS ═════════ -->
 <div id="hojaPegar" class="hoja-fondo" role="dialog" aria-modal="true" aria-labelledby="hpTitulo">
@@ -581,6 +606,13 @@
     if (!apiLista()) { $("error").textContent = "Falta configurar el link de la hoja (config.js)."; return; }
     if (!revisarClave()) return; // lo escrito queda en el formulario para después de poner la clave
 
+    // Antes de guardar: ¿esa patente ya está en la PDA? Si es así, preguntar.
+    var dups = buscarDuplicados(d);
+    if (dups.length) { preguntarDuplicado(d, dups); return; }
+    guardarRegistro(d);
+  });
+
+  function guardarRegistro(d) {
     // Se guarda en el teléfono y se envía por detrás.
     var c = cola(); c.push(d); guardar(CLAVE_COLA, c);
 
@@ -593,7 +625,67 @@
     };
     var t = setTimeout(function () { if (mostrarPendiente) mostrarPendiente(); }, ESPERA_MAXIMA);
     vaciarCola();
+    cargarIndice(); // de paso, refrescar la lista para la próxima revisión
+  }
+
+  /* ───── Evitar registros repetidos ───── */
+  // Revisa en la lista guardada en el teléfono (y en lo que se está enviando) si ya existe esa patente.
+  function ultimos8(t) { return String(t || "").replace(/\D/g, "").slice(-8); }
+  function buscarDuplicados(d) {
+    var idx = leer(CLAVE_INDICE, null), lista = [];
+    var n = clave(d.nombre), t = ultimos8(d.telefono);
+    function sumar(p, nombre, tel, tel2, empresa) {
+      if (p !== d.patente) return;
+      lista.push({
+        patente: p, nombre: nombre, telefono: tel, empresa: empresa,
+        mismoNombre: !!nombre && clave(nombre) === n,
+        mismoTel: !!t && (ultimos8(tel) === t || ultimos8(tel2) === t)
+      });
+    }
+    if (idx && idx.r) idx.r.forEach(function (r) { sumar(r[0], r[1], r[2], r[3], r[4]); });
+    cola().forEach(function (x) { if (x.id !== d.id) sumar(limpiarPatente(x.patente), x.nombre, x.telefono, "", x.empresa); });
+    // Primero los que más se parecen a lo que se está ingresando.
+    lista.sort(function (a, b) { return (b.mismoNombre + b.mismoTel) - (a.mismoNombre + a.mismoTel); });
+    return lista;
+  }
+
+  var pendienteDup = null;
+  function preguntarDuplicado(d, dups) {
+    pendienteDup = d;
+    var iguales = dups.some(function (x) { return x.mismoNombre || x.mismoTel; });
+    $("dupTitulo").textContent = iguales ? "Estos datos ya están en la PDA" : "Esta patente ya está en la PDA";
+    $("dupSub").textContent = iguales
+      ? "La patente " + d.patente + " ya está registrada con estos datos:"
+      : "La patente " + d.patente + " ya está registrada, pero con otra persona:";
+    var box = $("dupLista"); box.innerHTML = "";
+    dups.slice(0, 4).forEach(function (x) {
+      var it = el("div", "dup-item");
+      it.appendChild(el("span", "pat", x.patente));
+      var tx = el("div", "txt");
+      tx.appendChild(el("b", null, x.nombre || "Sin nombre"));
+      tx.appendChild(el("span", null, [x.empresa, telBonitoCorto(x.telefono)].filter(Boolean).join(" · ")));
+      var c = x.mismoNombre && x.mismoTel ? "Mismo nombre y teléfono" : x.mismoNombre ? "Mismo nombre" : x.mismoTel ? "Mismo teléfono" : "";
+      if (c) { tx.appendChild(document.createElement("br")); tx.appendChild(el("span", "coincide", c)); }
+      it.appendChild(tx);
+      box.appendChild(it);
+    });
+    if (dups.length > 4) box.appendChild(el("div", "info-neutra", "y " + (dups.length - 4) + " registro(s) más con esta patente."));
+    $("hojaDup").classList.add("on"); document.body.classList.add("hoja-abierta");
+  }
+  function cerrarDup() { $("hojaDup").classList.remove("on"); document.body.classList.remove("hoja-abierta"); }
+  $("dupSi").addEventListener("click", function () {
+    var d = pendienteDup; pendienteDup = null; cerrarDup();
+    if (d) guardarRegistro(d);
   });
+  $("dupNo").addEventListener("click", function () {
+    pendienteDup = null; cerrarDup();
+    // No se agrega: se limpia el formulario porque esos datos ya están en la PDA.
+    formularioNuevo();
+    $("error").innerHTML = ""; $("error").appendChild(el("span", "info-neutra", "No se agregó: ese vehículo ya estaba en la PDA."));
+    if (restantes.length) ofrecerDatos(restantes);
+  });
+  // Tocar fuera de la ventana = volver al formulario sin perder lo escrito.
+  $("hojaDup").addEventListener("click", function (e) { if (e.target === this) { pendienteDup = null; cerrarDup(); } });
 
   function formularioNuevo() {
     $("form").reset(); $("error").textContent = "";
