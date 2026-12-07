@@ -39,22 +39,34 @@ const CONFIG = {
   // Clave del equipo: la app la pide una vez en cada teléfono.
   // Sin ella nadie puede leer ni escribir la hoja aunque encuentre el link.
   // ¡Cámbiala por una propia! (no la subas a GitHub)
-  CLAVE: 'CAMBIA_ESTA_CLAVE'
+  CLAVE: 'CAMBIA_ESTA_CLAVE',
+
+  // Clave de administrador: además de lo normal, puede EDITAR y BORRAR registros desde la app.
+  // Debe ser distinta de la clave del equipo. (no la subas a GitHub)
+  CLAVE_ADMIN: 'CAMBIA_ESTA_CLAVE_ADMIN'
 };
 
 /* ───────────────────────── ENTRADA ───────────────────────── */
 
-// La app manda todo por POST: { accion: 'agregar' | 'buscar' | 'indice' | 'verificar', clave, ... }
+// La app manda todo por POST:
+//   { accion: 'agregar' | 'buscar' | 'indice' | 'verificar' | 'editar' | 'borrar', clave, ... }
+// 'editar' y 'borrar' solo funcionan con la clave de administrador.
 function doPost(e) {
   let d;
   try { d = JSON.parse((e && e.postData && e.postData.contents) || '{}'); }
   catch (err) { return json({ ok: false, error: 'Datos inválidos' }); }
 
-  if (String(d.clave || '') !== String(CONFIG.CLAVE)) {
+  const clave = String(d.clave || '');
+  const esAdmin = !!CONFIG.CLAVE_ADMIN && clave === String(CONFIG.CLAVE_ADMIN);
+  if (!esAdmin && clave !== String(CONFIG.CLAVE)) {
     return json({ ok: false, clave: true, error: 'Clave incorrecta' });
   }
   try {
-    if (d.accion === 'verificar') return json({ ok: true });
+    if (d.accion === 'verificar') return json({ ok: true, rol: esAdmin ? 'admin' : 'normal' });
+    if (d.accion === 'editar' || d.accion === 'borrar') {
+      if (!esAdmin) return json({ ok: false, error: 'Solo el administrador puede hacer esto' });
+      return json(d.accion === 'editar' ? editar(d) : borrar(d));
+    }
     if (d.accion === 'buscar') return json(buscar(d.patente));
     // La app se guarda esta lista para buscar al instante en el teléfono.
     if (d.accion === 'indice') return json({ ok: true, registros: leerIndice() });
@@ -133,9 +145,75 @@ function agregar(d) {
 
     SpreadsheetApp.flush();
     if (id) cache.put(id, String(fila), 21600); // 6 horas
-    const registro = [patente, nombre, telefono, '', empresa, hoja.getName(), fila];
+    const registro = [patente, nombre, telefono, '', empresa, hoja.getName(), fila, colNum(b.patente) - 1];
     agregarAlIndice(registro);
     return { ok: true, fila: fila, columna: b.nombre, registro: registro };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/* ───────────────────── EDITAR / BORRAR (solo administrador) ───────────────────── */
+// La app manda: { hoja, fila, col (columna de la patente, desde 0), patenteActual } y, para editar,
+// los datos nuevos { nombre, telefono, empresa, patente }.
+// Solo se tocan las 4 celdas de ese registro: en la misma fila hay otros bloques que no se tocan.
+
+function ubicarRegistro(hoja, d) {
+  const fila = Number(d.fila), col = Number(d.col);
+  if (!(fila >= 1) || !(col >= 0)) throw new Error('No se sabe dónde está ese registro. Busca de nuevo e intenta otra vez.');
+  const ancho = hoja.getLastColumn();
+  const cabecera = hoja.getRange(1, 1, Math.min(5, hoja.getLastRow()), ancho).getDisplayValues();
+  const g = mapaGrupos(cabecera)[col];
+  if (!g || g.nombre < 0 || g.telefono < 0 || g.empresa < 0) throw new Error('Este registro está en una parte de la hoja que no se puede editar desde la app.');
+  const valores = hoja.getRange(fila, 1, 1, ancho).getDisplayValues()[0];
+  // Seguridad: si la patente de esa celda ya no es la misma, alguien cambió la hoja: no tocamos nada.
+  if (normPatente(valores[col]) !== normPatente(d.patenteActual)) {
+    throw new Error('Ese registro cambió en la hoja. Busca de nuevo e intenta otra vez.');
+  }
+  // Si en esa fila el teléfono está en la columna de empresa (y al revés), respetamos eso.
+  let colTel = g.telefono, colEmp = g.empresa;
+  if (!pareceTel(valores[colTel]) && pareceTel(valores[colEmp])) { colTel = g.empresa; colEmp = g.telefono; }
+  return { fila: fila, col: col, nombre: g.nombre, telefono: colTel, empresa: colEmp };
+}
+
+function editar(d) {
+  const nombre   = limpiar(d.nombre);
+  const telefono = String(d.telefono || '').replace(/\D/g, '');
+  const patente  = normPatente(d.patente);
+  const empresa  = limpiar(d.empresa);
+  if (!nombre || !telefono || !patente || !empresa) throw new Error('Faltan datos');
+
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(20000)) throw new Error('La hoja está ocupada, intenta de nuevo');
+  try {
+    const hoja = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(d.hoja || CONFIG.HOJA);
+    if (!hoja) throw new Error('No encuentro la pestaña "' + (d.hoja || CONFIG.HOJA) + '"');
+    const u = ubicarRegistro(hoja, d);
+    hoja.getRange(u.fila, u.nombre + 1).setValue(nombre);
+    hoja.getRange(u.fila, u.telefono + 1).setValue(Number(telefono) || telefono);
+    hoja.getRange(u.fila, u.col + 1).setValue(patente);
+    hoja.getRange(u.fila, u.empresa + 1).setValue(empresa);
+    SpreadsheetApp.flush();
+    const registro = [patente, nombre, telefono, '', empresa, hoja.getName(), u.fila, u.col];
+    cambiarEnIndice(hoja.getName(), u.fila, u.col, registro);
+    return { ok: true, registro: registro };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function borrar(d) {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(20000)) throw new Error('La hoja está ocupada, intenta de nuevo');
+  try {
+    const hoja = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(d.hoja || CONFIG.HOJA);
+    if (!hoja) throw new Error('No encuentro la pestaña "' + (d.hoja || CONFIG.HOJA) + '"');
+    const u = ubicarRegistro(hoja, d);
+    // Se vacían solo las celdas del registro (se mantienen los colores de la hoja).
+    [u.nombre, u.telefono, u.col, u.empresa].forEach(function (c) { hoja.getRange(u.fila, c + 1).clearContent(); });
+    SpreadsheetApp.flush();
+    cambiarEnIndice(hoja.getName(), u.fila, u.col, null);
+    return { ok: true };
   } finally {
     lock.releaseLock();
   }
@@ -153,7 +231,7 @@ function buscar(texto) {
     if (n.indexOf(q) === -1 && !unaLetraDistinta(n, q)) return;
     resultados.push({
       patente: n, nombre: r[1], telefono: r[2], telefono2: r[3], empresa: r[4],
-      hoja: r[5], fila: r[6], exacta: n === q
+      hoja: r[5], fila: r[6], col: r[7], exacta: n === q
     });
   });
 
@@ -173,7 +251,7 @@ function buscar(texto) {
  * Cuando la app guarda un registro, se agrega a la lista al tiro.
  * Si alguien edita la hoja a mano, la lista se renueva sola (al editar, o a los 10 minutos).
  */
-const INDICE_CLAVE = 'indice_v1';
+const INDICE_CLAVE = 'indice_v2';
 const INDICE_SEGUNDOS = 600;   // 10 minutos
 const INDICE_TROZO = 90000;    // la memoria rápida acepta ~100 KB por casilla
 
@@ -185,34 +263,37 @@ function leerIndice() {
   return indice;
 }
 
+// Para cada columna de patente: en qué columnas (desde 0) están el nombre, el teléfono y la empresa.
+// Los bloques detectados por los títulos mandan; los fijos de CONFIG completan lo que falte.
+function mapaGrupos(datos) {
+  const grupos = [{ nombre: CONFIG.COL_NOMBRE, telefono: CONFIG.COL_TELEFONO, patente: CONFIG.COL_PATENTE, empresa: CONFIG.COL_EMPRESA }]
+    .concat(CONFIG.OTROS_GRUPOS || []);
+  const mapa = {};
+  grupos.forEach(function (g) {
+    mapa[colNum(g.patente) - 1] = { nombre: colNum(g.nombre) - 1, telefono: colNum(g.telefono) - 1, empresa: colNum(g.empresa) - 1 };
+  });
+  const detectados = detectarGrupos(datos);
+  Object.keys(detectados).forEach(function (p) {
+    const d = detectados[p], f = mapa[p] || {};
+    mapa[p] = {
+      nombre:   d.nombre   >= 0 ? d.nombre   : (f.nombre   != null ? f.nombre   : -1),
+      telefono: d.telefono >= 0 ? d.telefono : (f.telefono != null ? f.telefono : -1),
+      empresa:  d.empresa  >= 0 ? d.empresa  : (f.empresa  != null ? f.empresa  : -1)
+    };
+  });
+  return mapa;
+}
+
 function construirIndice() {
   const libro = SpreadsheetApp.getActiveSpreadsheet();
   const hojas = CONFIG.HOJAS_BUSQUEDA.length
     ? CONFIG.HOJAS_BUSQUEDA.map(function (n) { return libro.getSheetByName(n); }).filter(Boolean)
     : libro.getSheets();
 
-  // Grupos de columnas conocidos (por letra), indexados por la columna de la patente
-  const grupos = [{ nombre: CONFIG.COL_NOMBRE, telefono: CONFIG.COL_TELEFONO, patente: CONFIG.COL_PATENTE, empresa: CONFIG.COL_EMPRESA }]
-    .concat(CONFIG.OTROS_GRUPOS || []);
-  const fijos = {};
-  grupos.forEach(function (g) {
-    fijos[colNum(g.patente) - 1] = { nombre: colNum(g.nombre) - 1, telefono: colNum(g.telefono) - 1, empresa: colNum(g.empresa) - 1 };
-  });
-
   const indice = [];
   hojas.forEach(function (hoja) {
     const datos = hoja.getDataRange().getDisplayValues();
-    // Los bloques que se detectan por los títulos mandan; los fijos completan lo que falte.
-    const grupoPorCol = Object.assign({}, fijos);
-    const detectados = detectarGrupos(datos);
-    Object.keys(detectados).forEach(function (p) {
-      const d = detectados[p], f = fijos[p] || {};
-      grupoPorCol[p] = {
-        nombre:   d.nombre   >= 0 ? d.nombre   : (f.nombre   != null ? f.nombre   : -1),
-        telefono: d.telefono >= 0 ? d.telefono : (f.telefono != null ? f.telefono : -1),
-        empresa:  d.empresa  >= 0 ? d.empresa  : (f.empresa  != null ? f.empresa  : -1)
-      };
-    });
+    const grupoPorCol = mapaGrupos(datos);
     for (let r = 0; r < datos.length; r++) {
       const fila = datos[r];
       for (let c = 0; c < fila.length; c++) {
@@ -233,7 +314,8 @@ function construirIndice() {
           const t = reg.telefono; reg.telefono = reg.empresa; reg.empresa = t;
         }
         const tels = separarTelefonos(reg.telefono);
-        indice.push([n, limpiar(reg.nombre), tels[0] || '', tels[1] || '', limpiar(reg.empresa), hoja.getName(), r + 1]);
+        // El último dato es la columna de la patente (desde 0): sirve para saber qué editar o borrar.
+        indice.push([n, limpiar(reg.nombre), tels[0] || '', tels[1] || '', limpiar(reg.empresa), hoja.getName(), r + 1, c]);
       }
     }
   });
@@ -278,6 +360,16 @@ function agregarAlIndice(registro) {
   const indice = leerIndiceCache();
   if (!indice) return; // no hay lista guardada: se armará completa en la próxima búsqueda
   indice.push(registro);
+  guardarIndiceCache(indice);
+}
+
+// Cuando el administrador edita (registro nuevo) o borra (null), actualizamos la lista guardada.
+function cambiarEnIndice(nombreHoja, fila, col, registro) {
+  const indice = leerIndiceCache();
+  if (!indice) return; // no hay lista guardada: se armará completa en la próxima búsqueda
+  const i = indice.findIndex(function (r) { return r[5] === nombreHoja && r[6] === fila && r[7] === col; });
+  if (i >= 0) { if (registro) indice[i] = registro; else indice.splice(i, 1); }
+  else if (registro) indice.push(registro);
   guardarIndiceCache(indice);
 }
 

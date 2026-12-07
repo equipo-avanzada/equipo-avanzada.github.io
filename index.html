@@ -150,6 +150,21 @@
   .dup-item .coincide{display:inline-block;margin-top:5px;font-size:12px;font-weight:700;color:#8A5300;background:#FFF1D6;border-radius:999px;padding:2px 9px}
   .dup-pregunta{margin:16px 0 14px;font-size:16px;font-weight:700}
   .info-neutra{font-size:13px;font-weight:600;color:var(--gris)}
+  /* ── Administrador ── */
+  .chip-admin{display:none;align-items:center;gap:5px;margin-left:8px;padding:3px 10px;border-radius:999px;background:#fff;color:var(--rojo);font-size:12px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;vertical-align:2px}
+  body.admin .chip-admin{display:inline-flex}
+  .acciones-admin{display:flex;gap:10px;margin-top:2px;padding-top:12px;border-top:1px dashed var(--linea)}
+  .acciones-admin button{flex:1;display:flex;align-items:center;justify-content:center;gap:7px;height:42px;border-radius:12px;font-family:var(--texto);font-size:14px;font-weight:700;cursor:pointer}
+  .acciones-admin .btn-editar{border:1.5px solid var(--tinta);background:#fff;color:var(--tinta)}
+  .acciones-admin .btn-borrar{border:1.5px solid rgba(204,0,0,.35);background:#FFF5F5;color:var(--rojo-osc)}
+  .acciones-admin button:active{transform:scale(.97)}
+  #admForm{display:flex;flex-direction:column;gap:12px;text-align:left}
+  .adm-campos{display:flex;flex-direction:column;gap:12px}
+  .adm-campos[hidden]{display:none}
+  .borrar-ico{background:#FBEAEA}
+  button.prim.peligro{background:#B00000}
+  .toast{position:fixed;left:50%;bottom:calc(var(--tab-h) + 18px + env(safe-area-inset-bottom));transform:translate(-50%,20px);opacity:0;pointer-events:none;background:var(--tinta);color:#fff;font-size:14px;font-weight:700;padding:12px 18px;border-radius:999px;box-shadow:0 8px 24px rgba(0,0,0,.25);transition:opacity .2s,transform .2s;z-index:60;white-space:nowrap}
+  .toast.on{opacity:1;transform:translate(-50%,0)}
   #instalar{position:fixed;inset:0;z-index:50;background:var(--fondo);overflow-y:auto;display:none}
   #instalar.on{display:block}
   body.instalando{overflow:hidden}
@@ -177,7 +192,7 @@
     Control vehicular
   </div>
   <h1>Avanzada</h1>
-  <div class="sub">Santander Arena</div>
+  <div class="sub">Santander Arena <span class="chip-admin" aria-label="Sesión de administrador"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg>Administrador</span></div>
 </header>
 
 <main>
@@ -288,6 +303,28 @@
   <footer>Equipo Avanzada · Santander Arena</footer>
 </main>
 
+<!-- ═════════ ADMINISTRADOR: EDITAR / BORRAR ═════════ -->
+<div id="hojaAdmin" class="hoja-fondo" role="dialog" aria-modal="true" aria-labelledby="admTitulo">
+  <div class="hoja">
+    <div class="hoja-ico" id="admIco" aria-hidden="true"></div>
+    <h3 id="admTitulo">Editar registro</h3>
+    <p class="hoja-sub" id="admSub"></p>
+    <form id="admForm" novalidate autocomplete="off">
+      <div id="admCampos" class="adm-campos">
+        <div class="campo"><label for="admNombre">Nombre completo</label><input id="admNombre" class="fld" type="text" autocomplete="off" autocorrect="off" spellcheck="false" autocapitalize="words"></div>
+        <div class="campo"><label for="admTelefono">Teléfono</label><input id="admTelefono" class="fld" type="text" inputmode="numeric" autocomplete="off"></div>
+        <div class="campo"><label for="admEmpresa">Empresa o área</label><input id="admEmpresa" class="fld" type="text" autocomplete="off" autocorrect="off" autocapitalize="sentences"></div>
+        <div class="campo"><label for="admPatente">Patente</label><div class="placa"><div class="pais">CL</div><input id="admPatente" type="text" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" maxlength="8"></div></div>
+      </div>
+      <div id="admResumen" class="hp-lista"></div>
+      <div class="error" id="admError" role="alert"></div>
+      <button type="submit" class="prim" id="admOk"><span id="admOkTxt">Guardar cambios</span><span id="admOkIco"></span></button>
+      <button type="button" class="sec" id="admCancelar">Cancelar</button>
+    </form>
+  </div>
+</div>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
 <!-- ═════════ YA ESTÁ EN LA PDA ═════════ -->
 <div id="hojaDup" class="hoja-fondo" role="dialog" aria-modal="true" aria-labelledby="dupTitulo">
   <div class="hoja">
@@ -375,7 +412,7 @@
   // Si se cambió la hoja (otro link de Apps Script), borrar la lista de patentes de la hoja anterior.
   try {
     if (localStorage.getItem("avanzada_api") !== API) {
-      localStorage.removeItem("avanzada_indice");
+      localStorage.removeItem("avanzada_indice2");
       localStorage.setItem("avanzada_api", API);
     }
   } catch (e) {}
@@ -455,6 +492,10 @@
   var HORAS_CLAVE = 8;
   var CLAVE_HASTA = "avanzada_clave_hasta";
   var CLAVE_HUELLA = "avanzada_clave_huella"; // para aceptar la clave sin señal (no guarda la clave)
+  var CLAVE_HUELLA_ROL = "avanzada_huella_rol";
+  var CLAVE_ROL = "avanzada_rol"; // "admin" o "normal": lo dice la hoja según la clave
+  function esAdmin() { return leer(CLAVE_ROL, "normal") === "admin" && claveVigente(); }
+  function aplicarRol() { document.body.classList.toggle("admin", esAdmin()); }
 
   function claveVigente() { return !!leer(CLAVE_EQUIPO, "") && Date.now() < Number(leer(CLAVE_HASTA, 0)); }
   // Devuelve true si se puede seguir; si la clave venció, muestra la pantalla de clave.
@@ -469,17 +510,19 @@
       return Array.prototype.map.call(new Uint8Array(b), function (x) { return ("0" + x.toString(16)).slice(-2); }).join("");
     }).catch(function () { return ""; });
   }
-  function aceptarClave(c) {
+  function aceptarClave(c, rol) {
     guardar(CLAVE_EQUIPO, c);
+    guardar(CLAVE_ROL, rol === "admin" ? "admin" : "normal");
     guardar(CLAVE_HASTA, Date.now() + HORAS_CLAVE * 3600 * 1000);
     $("clave").value = ""; $("errorClave").textContent = "";
+    aplicarRol();
     irA(pestana); vaciarCola(); cargarIndice(true);
-    return huella(c).then(function (h) { if (h) guardar(CLAVE_HUELLA, h); });
+    return huella(c).then(function (h) { if (h) { guardar(CLAVE_HUELLA, h); guardar(CLAVE_HUELLA_ROL, rol === "admin" ? "admin" : "normal"); } });
   }
 
   function pedirClave(msg, incorrecta) {
-    guardar(CLAVE_EQUIPO, ""); guardar(CLAVE_HASTA, 0);
-    if (incorrecta) { guardar(CLAVE_HUELLA, ""); try { localStorage.removeItem("avanzada_indice"); } catch (e) {} } // la clave cambió: no aceptarla sin señal ni dejar la lista
+    guardar(CLAVE_EQUIPO, ""); guardar(CLAVE_HASTA, 0); guardar(CLAVE_ROL, "normal"); aplicarRol();
+    if (incorrecta) { guardar(CLAVE_HUELLA, ""); try { localStorage.removeItem("avanzada_indice2"); } catch (e) {} } // la clave cambió: no aceptarla sin señal ni dejar la lista
     document.body.classList.add("sin-clave");
     $("tabAgregar").classList.remove("on"); $("tabBuscar").classList.remove("on");
     $("tabClave").classList.add("on");
@@ -507,13 +550,13 @@
     $("btnClave").disabled = true; $("btnClaveTxt").textContent = "Revisando…";
     api({ accion: "verificar" }, c).then(function (j) {
       if (!j || !j.ok) throw new Error((j && j.error) || "No se pudo verificar");
-      return aceptarClave(c);
+      return aceptarClave(c, j.rol);
     }).catch(function (e) {
       if (e.message === "clave") { $("errorClave").textContent = "Clave incorrecta."; guardar(CLAVE_HUELLA, ""); return; }
       if (e.message === "sin-config") { $("errorClave").textContent = "Falta configurar el link de la hoja (config.js)."; return; }
       // Sin señal: si es la misma clave que ya se aprobó antes en este teléfono, la aceptamos igual.
       return huella(c).then(function (h) {
-        if (h && h === leer(CLAVE_HUELLA, "")) return aceptarClave(c);
+        if (h && h === leer(CLAVE_HUELLA, "")) return aceptarClave(c, leer(CLAVE_HUELLA_ROL, "normal"));
         $("errorClave").textContent = navigator.onLine === false ? "Sin señal. Intenta de nuevo cuando tengas internet." : "No se pudo conectar con la hoja.";
       });
     }).then(function () { $("btnClave").disabled = false; $("btnClaveTxt").textContent = "Entrar"; });
@@ -814,7 +857,7 @@
 
   /* ───── Lista de patentes guardada en el teléfono (para buscar al instante) ───── */
   // Cada registro: [patente, nombre, teléfono, teléfono 2, empresa, pestaña, fila]
-  var CLAVE_INDICE = "avanzada_indice";
+  var CLAVE_INDICE = "avanzada_indice2"; // v2: cada registro trae también la columna (para editar/borrar)
   var FRESCURA_INDICE = 2 * 60 * 1000; // se renueva si tiene más de 2 minutos
   var cargandoIndice = false, turnoBusqueda = 0;
   var ESPERA_BUSQUEDA = 350; // ms con "Buscando patente…" cuando la lista está en el teléfono
@@ -847,7 +890,7 @@
       idx.r.forEach(function (r) {
         var n = r[0];
         if (n !== q) return;
-        lista.push({ patente: n, nombre: r[1], telefono: r[2], telefono2: r[3], empresa: r[4], hoja: r[5], fila: r[6], exacta: n === q });
+        lista.push({ patente: n, nombre: r[1], telefono: r[2], telefono2: r[3], empresa: r[4], hoja: r[5], fila: r[6], col: r[7], exacta: n === q });
       });
     }
     // Los registros que todavía se están enviando también aparecen (arriba de todo).
@@ -918,6 +961,8 @@
       }
     });
     if (!tels.length) c.appendChild(el("div", "sintel", "Sin teléfono registrado"));
+    // Solo el administrador ve Editar y Borrar (y solo en registros que ya están en la hoja).
+    if (esAdmin() && r.fila && r.col != null) c.appendChild(botonesAdmin(r));
     return c;
   }
 
@@ -973,6 +1018,108 @@
     if (j.total > lista.length) box.appendChild(el("div", "estado", "Mostrando " + lista.length + " de " + j.total + ". Escribe la patente completa para afinar."));
   }
 
+  /* ───── Administrador: editar y borrar ───── */
+  // Solo se ve con la clave de administrador. La hoja vuelve a revisar la clave en cada cambio,
+  // así que aunque alguien muestre estos botones a la fuerza, sin la clave no puede cambiar nada.
+  var ICO_LAPIZ = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>';
+  var ICO_BASURERO = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>';
+  var admRegistro = null, admModo = "";
+
+  function botonesAdmin(r) {
+    var fila = el("div", "acciones-admin");
+    var be = el("button", "btn-editar"); be.type = "button"; be.innerHTML = ICO_LAPIZ; be.appendChild(document.createTextNode("Editar"));
+    var bb = el("button", "btn-borrar"); bb.type = "button"; bb.innerHTML = ICO_BASURERO; bb.appendChild(document.createTextNode("Borrar"));
+    be.addEventListener("click", function () { abrirAdmin("editar", r); });
+    bb.addEventListener("click", function () { abrirAdmin("borrar", r); });
+    fila.appendChild(be); fila.appendChild(bb);
+    return fila;
+  }
+
+  function abrirAdmin(modo, r) {
+    admModo = modo; admRegistro = r;
+    $("admError").textContent = "";
+    var editar = modo === "editar";
+    $("admCampos").hidden = !editar;
+    $("admResumen").innerHTML = "";
+    $("admIco").className = "hoja-ico" + (editar ? "" : " borrar-ico");
+    $("admIco").innerHTML = (editar ? ICO_LAPIZ : ICO_BASURERO).replace(/width="17" height="17"/, 'width="32" height="32"').replace('stroke="currentColor"', 'stroke="#CC0000"');
+    $("admOk").classList.toggle("peligro", !editar);
+    if (editar) {
+      $("admTitulo").textContent = "Editar registro";
+      $("admSub").textContent = "Cambia lo que necesites y toca Guardar cambios.";
+      $("admNombre").value = r.nombre || ""; $("admTelefono").value = r.telefono || "";
+      $("admEmpresa").value = r.empresa || ""; $("admPatente").value = r.patente || "";
+      $("admOkTxt").textContent = "Guardar cambios";
+    } else {
+      $("admTitulo").textContent = "¿Borrar este registro?";
+      $("admSub").textContent = "Se borra de la hoja «patentes». No se puede deshacer desde la app.";
+      var it = el("div", "dup-item");
+      it.appendChild(el("span", "pat", r.patente));
+      var tx = el("div", "txt"); tx.appendChild(el("b", null, r.nombre || "Sin nombre"));
+      tx.appendChild(el("span", null, [r.empresa, telBonitoCorto(r.telefono)].filter(Boolean).join(" · ")));
+      it.appendChild(tx); $("admResumen").appendChild(it);
+      $("admOkTxt").textContent = "Sí, borrar";
+    }
+    $("admOkIco").innerHTML = "";
+    $("hojaAdmin").classList.add("on"); document.body.classList.add("hoja-abierta");
+  }
+  function cerrarAdmin() { $("hojaAdmin").classList.remove("on"); document.body.classList.remove("hoja-abierta"); admRegistro = null; }
+  $("admCancelar").addEventListener("click", cerrarAdmin);
+  $("hojaAdmin").addEventListener("click", function (e) { if (e.target === this) cerrarAdmin(); });
+  soloPatente($("admPatente"));
+
+  function avisoCorto(texto) {
+    var t = $("toast"); t.textContent = texto; t.classList.add("on");
+    clearTimeout(avisoCorto.t); avisoCorto.t = setTimeout(function () { t.classList.remove("on"); }, 2600);
+  }
+  // Después de un cambio: actualizar la lista del teléfono y repetir la búsqueda que estaba en pantalla.
+  function cambiarEnListaLocal(r, nuevo) {
+    var idx = leer(CLAVE_INDICE, null);
+    if (!idx || !idx.r) return;
+    idx.r = idx.r.filter(function (x) { return !(x[5] === r.hoja && x[6] === r.fila && x[7] === r.col); });
+    if (nuevo) idx.r.push(nuevo);
+    guardar(CLAVE_INDICE, idx);
+  }
+  function repetirBusqueda() {
+    var f = $("formBuscar");
+    if (f.requestSubmit) f.requestSubmit(); else f.dispatchEvent(new Event("submit", { cancelable: true }));
+  }
+
+  $("admForm").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var r = admRegistro; if (!r) return;
+    var datos = { accion: admModo, hoja: r.hoja, fila: r.fila, col: r.col, patenteActual: r.patente };
+    if (admModo === "editar") {
+      datos.nombre = $("admNombre").value.trim().replace(/\s+/g, " ");
+      datos.telefono = limpiarTel($("admTelefono").value);
+      datos.empresa = $("admEmpresa").value.trim().replace(/\s+/g, " ");
+      datos.patente = limpiarPatente($("admPatente").value);
+      var err = !datos.nombre ? "Falta el nombre." : datos.telefono.length !== 9 ? "El teléfono debe tener 9 dígitos (ej: 912345678)."
+        : !datos.empresa ? "Falta la empresa o área." : (datos.patente.length < 5 || datos.patente.length > 6) ? "Revisa la patente (ej: ABCD12)." : "";
+      if (err) { $("admError").textContent = err; return; }
+    }
+    if (!revisarClave()) { cerrarAdmin(); return; }
+    $("admError").textContent = "";
+    $("admOk").disabled = true; $("admOkIco").innerHTML = SPIN;
+    var textoOk = $("admOkTxt").textContent;
+    $("admOkTxt").textContent = admModo === "editar" ? "Guardando…" : "Borrando…";
+    var modo = admModo;
+    api(datos).then(function (j) {
+      if (!j || !j.ok) throw new Error((j && j.error) || "No se pudo hacer el cambio");
+      cambiarEnListaLocal(r, modo === "editar" ? j.registro : null);
+      cerrarAdmin();
+      avisoCorto(modo === "editar" ? "✓ Cambios guardados" : "✓ Registro borrado");
+      // Si se cambió la patente, buscar la nueva para ver el registro editado.
+      if (modo === "editar" && modoBusqueda === "patente") $("qPatente").value = datos.patente;
+      repetirBusqueda();
+    }).catch(function (e) {
+      if (e && e.message === "clave") { cerrarAdmin(); pedirClave("Ingresa la clave de nuevo.", true); return; }
+      $("admError").textContent = (e instanceof TypeError || navigator.onLine === false)
+        ? "Sin señal: para editar o borrar se necesita internet."
+        : e.message;
+    }).then(function () { $("admOk").disabled = false; $("admOkIco").innerHTML = ""; $("admOkTxt").textContent = textoOk; });
+  });
+
   /* ───── Buscar por nombre ───── */
   // Un solo botón cambia entre buscar por patente y buscar por nombre.
   var modoBusqueda = "patente";
@@ -1004,7 +1151,7 @@
     if (!idx || !idx.r) return null;
     var palabras = clave(texto).split(" ").filter(Boolean), lista = [];
     idx.r.forEach(function (r) {
-      if (r[1] && coincideNombre(r[1], palabras)) lista.push({ patente: r[0], nombre: r[1], telefono: r[2], telefono2: r[3], empresa: r[4], hoja: r[5], fila: r[6] });
+      if (r[1] && coincideNombre(r[1], palabras)) lista.push({ patente: r[0], nombre: r[1], telefono: r[2], telefono2: r[3], empresa: r[4], hoja: r[5], fila: r[6], col: r[7] });
     });
     cola().forEach(function (d) {
       if (coincideNombre(d.nombre, palabras)) lista.push({ patente: limpiarPatente(d.patente), nombre: d.nombre, telefono: d.telefono, telefono2: "", empresa: d.empresa, hoja: "patentes", fila: 0 });
@@ -1132,6 +1279,7 @@
 
   window.addEventListener("online", vaciarCola);
   mostrarAviso();
+  aplicarRol();
   if (revisarClave()) { vaciarCola(); cargarIndice(); }
 
   if ("serviceWorker" in navigator) {
