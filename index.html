@@ -34,6 +34,12 @@
     padding:calc(env(safe-area-inset-top) + 32px) 24px 72px 24px;
   }
   header .aro1{position:absolute;right:-60px;top:-40px;width:220px;height:220px;border-radius:50%;border:28px solid rgba(255,255,255,.08)}
+  /* Botón de sesión (arriba a la derecha) */
+  .btn-sesion{position:absolute;z-index:2;top:calc(env(safe-area-inset-top) + 18px);right:16px;width:44px;height:44px;border-radius:50%;border:1.5px solid rgba(255,255,255,.45);background:rgba(255,255,255,.14);color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}
+  .btn-sesion:active{background:rgba(255,255,255,.28);transform:scale(.95)}
+  body.sin-clave .btn-sesion{display:none}
+  body.admin .btn-sesion{border-color:#fff;background:#fff;color:var(--rojo)}
+  .ses-datos{border-top:0;margin:0 0 18px;padding:14px 16px;background:#F7F5F3;border-radius:14px}
   header .aro2{position:absolute;right:30px;bottom:-70px;width:140px;height:140px;border-radius:50%;border:18px solid rgba(255,255,255,.06)}
   .eyebrow{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;opacity:.92}
   h1{margin:10px 0 0;font-family:var(--display);font-weight:800;font-size:64px;line-height:.9;letter-spacing:.01em;text-transform:uppercase}
@@ -125,7 +131,7 @@
   .hoja-fondo{position:fixed;inset:0;z-index:45;background:rgba(0,0,0,.45);display:none;align-items:flex-end;justify-content:center}
   .hoja-fondo.on{display:flex}
   .hoja{width:100%;max-width:520px;max-height:88vh;overflow-y:auto;background:#fff;border-radius:24px 24px 0 0;padding:26px 22px calc(20px + env(safe-area-inset-bottom));text-align:center;animation:subir .22s ease-out}
-  @keyframes subir{from{transform:translateY(40px);opacity:.4}}
+  @keyframes subir{from{transform:translateY(40px)}}
   .hoja-ico{width:64px;height:64px;margin:0 auto 12px;border-radius:50%;background:#FBEAEA;display:flex;align-items:center;justify-content:center}
   .hoja h3{margin:0;font-family:var(--display);font-weight:800;font-size:26px;text-transform:uppercase;line-height:1.05}
   .hoja-sub{margin:6px 0 16px;font-size:14px;color:var(--gris)}
@@ -187,6 +193,10 @@
 <body>
 <header>
   <div class="aro1"></div><div class="aro2"></div>
+  <!-- Botón de sesión: arriba a la derecha, lejos de los botones de uso diario -->
+  <button type="button" class="btn-sesion" id="btnSesion" aria-label="Tu sesión: cerrar sesión o cambiar clave">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>
+  </button>
   <div class="eyebrow">
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 17h14M6 17l1.5-5h9L18 17M7 17v2M17 17v2M8 9l1-3h6l1 3"/></svg>
     Control vehicular
@@ -302,6 +312,26 @@
 
   <footer>Equipo Avanzada · Santander Arena</footer>
 </main>
+
+<!-- ═════════ TU SESIÓN ═════════ -->
+<div id="hojaSesion" class="hoja-fondo" role="dialog" aria-modal="true" aria-labelledby="sesTitulo">
+  <div class="hoja">
+    <div class="hoja-ico" aria-hidden="true">
+      <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#CC0000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>
+    </div>
+    <h3 id="sesTitulo">Tu sesión</h3>
+    <p class="hoja-sub">Para entrar con otra clave, cierra la sesión.</p>
+    <div class="resumen ses-datos">
+      <div><span>Entraste como</span><span id="sesRol"></span></div>
+      <div><span>La clave vence en</span><span id="sesVence"></span></div>
+    </div>
+    <button type="button" class="prim peligro" id="sesCerrar">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11"/></svg>
+      Cerrar sesión
+    </button>
+    <button type="button" class="sec" id="sesVolver">Volver</button>
+  </div>
+</div>
 
 <!-- ═════════ ADMINISTRADOR: EDITAR / BORRAR ═════════ -->
 <div id="hojaAdmin" class="hoja-fondo" role="dialog" aria-modal="true" aria-labelledby="admTitulo">
@@ -1017,6 +1047,31 @@
     }
     if (j.total > lista.length) box.appendChild(el("div", "estado", "Mostrando " + lista.length + " de " + j.total + ". Escribe la patente completa para afinar."));
   }
+
+  /* ───── Tu sesión: ver cuánto le queda a la clave y cerrar sesión ───── */
+  // Se abre con el botón redondo de arriba a la derecha. Cerrar la sesión pide la clave de nuevo
+  // (y con la clave nueva vuelven a contar las 8 horas). Hay que tocar dos veces: no se cierra sin querer.
+  function tiempoRestante() {
+    var ms = Number(leer(CLAVE_HASTA, 0)) - Date.now();
+    if (ms <= 0) return "Ya venció";
+    var min = Math.ceil(ms / 60000), h = Math.floor(min / 60), m = min % 60;
+    return h ? h + " h" + (m ? " " + m + " min" : "") : m + " min";
+  }
+  function abrirSesion() {
+    if (!revisarClave()) return; // si ya venció, pide la clave directamente
+    $("sesRol").textContent = esAdmin() ? "Administrador" : "Equipo";
+    $("sesVence").textContent = tiempoRestante();
+    $("hojaSesion").classList.add("on"); document.body.classList.add("hoja-abierta");
+  }
+  function cerrarHojaSesion() { $("hojaSesion").classList.remove("on"); document.body.classList.remove("hoja-abierta"); }
+  $("btnSesion").addEventListener("click", abrirSesion);
+  $("sesVolver").addEventListener("click", cerrarHojaSesion);
+  $("hojaSesion").addEventListener("click", function (e) { if (e.target === this) cerrarHojaSesion(); });
+  $("sesCerrar").addEventListener("click", function () {
+    cerrarHojaSesion();
+    $("resultados").innerHTML = ""; // que no queden datos a la vista
+    pedirClave("Sesión cerrada. Ingresa la clave para entrar.");
+  });
 
   /* ───── Administrador: editar y borrar ───── */
   // Solo se ve con la clave de administrador. La hoja vuelve a revisar la clave en cada cambio,
