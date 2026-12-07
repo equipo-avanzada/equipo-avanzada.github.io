@@ -105,11 +105,14 @@ function agregar(d) {
     const hoja = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CONFIG.HOJA);
     if (!hoja) throw new Error('No encuentro la pestaña "' + CONFIG.HOJA + '"');
 
-    // Elegimos el primer bloque que tenga espacio debajo de su último nombre.
+    // 1) Si quedó un espacio vacío entremedio (por ejemplo, el administrador borró un registro),
+    //    lo ocupamos primero. 2) Si no, el primer bloque que tenga espacio debajo de su último nombre.
     const principal = { nombre: CONFIG.COL_NOMBRE, telefono: CONFIG.COL_TELEFONO, patente: CONFIG.COL_PATENTE, empresa: CONFIG.COL_EMPRESA, fecha: CONFIG.COL_FECHA };
     const bloques = [principal].concat(CONFIG.OTROS_GRUPOS || []);
     const maxFilas = hoja.getMaxRows();
     let b = null, fila = 0;
+    const hueco = buscarHueco(hoja, bloques);
+    if (hueco) { b = hueco.b; fila = hueco.fila; }
     for (let i = 0; i < bloques.length && !b; i++) {
       const f = siguienteFila(hoja, bloques[i].nombre);
       if (f <= maxFilas) { b = bloques[i]; fila = f; }
@@ -212,6 +215,8 @@ function borrar(d) {
     // Se vacían solo las celdas del registro (se mantienen los colores de la hoja).
     [u.nombre, u.telefono, u.col, u.empresa].forEach(function (c) { hoja.getRange(u.fila, c + 1).clearContent(); });
     SpreadsheetApp.flush();
+    // Anotamos el espacio que quedó libre: el próximo registro nuevo se guarda ahí.
+    try { if (hoja.getName() === CONFIG.HOJA) anotarHueco(u.fila, u.nombre + 1); } catch (err) {}
     cambiarEnIndice(hoja.getName(), u.fila, u.col, null);
     return { ok: true };
   } finally {
@@ -452,6 +457,67 @@ function siguienteFila(hoja, letra) {
     if (String(valores[i][0]).trim() !== '') return i + 2;
   }
   return 1;
+}
+
+/* ───────────── ESPACIOS VACÍOS ENTREMEDIO ─────────────
+ * Cuando el administrador borra un registro queda una fila vacía en su bloque.
+ * El próximo registro nuevo se guarda ahí en vez de ir al final.
+ * También se revisan las últimas filas de cada bloque, por si quedó un espacio
+ * vacío de antes (o alguien borró a mano).
+ */
+const HUECOS_PROP = 'huecos';
+const HUECOS_VENTANA = 300; // cuántas filas hacia arriba (desde el último nombre) se revisan
+
+function leerHuecos() {
+  try { return JSON.parse(PropertiesService.getScriptProperties().getProperty(HUECOS_PROP) || '[]'); }
+  catch (err) { return []; }
+}
+
+function anotarHueco(fila, colNombre) {
+  const lista = leerHuecos();
+  lista.push([fila, colNombre]);
+  PropertiesService.getScriptProperties().setProperty(HUECOS_PROP, JSON.stringify(lista.slice(-200)));
+}
+
+function columnasBloque(b) {
+  const cols = [b.nombre, b.telefono, b.patente, b.empresa].map(colNum);
+  return { cols: cols, desde: Math.min.apply(null, cols), hasta: Math.max.apply(null, cols) };
+}
+
+function filaVacia(fila, c) {
+  return c.cols.every(function (col) { return String(fila[col - c.desde]).trim() === ''; });
+}
+
+function buscarHueco(hoja, bloques) {
+  const maxFilas = hoja.getMaxRows();
+
+  // 1) Espacios que dejó el administrador al borrar (el de más arriba primero).
+  const lista = leerHuecos().sort(function (a, b) { return a[0] - b[0]; });
+  let elegido = null, usados = 0;
+  for (let i = 0; i < lista.length && !elegido; i++) {
+    usados++;
+    const h = lista[i];
+    const b = bloques.find(function (x) { return colNum(x.nombre) === h[1]; });
+    if (!b || h[0] < 2 || h[0] > maxFilas) continue;
+    const c = columnasBloque(b);
+    const fila = hoja.getRange(h[0], c.desde, 1, c.hasta - c.desde + 1).getDisplayValues()[0];
+    if (filaVacia(fila, c)) elegido = { b: b, fila: h[0] };
+  }
+  if (usados) PropertiesService.getScriptProperties().setProperty(HUECOS_PROP, JSON.stringify(lista.slice(usados)));
+  if (elegido) return elegido;
+
+  // 2) Filas vacías entremedio en la parte final de cada bloque.
+  for (let i = 0; i < bloques.length; i++) {
+    const b = bloques[i], c = columnasBloque(b);
+    const ultima = siguienteFila(hoja, b.nombre) - 1; // fila del último nombre
+    const desdeFila = Math.max(6, ultima - HUECOS_VENTANA); // las primeras filas son títulos
+    if (ultima - desdeFila < 1) continue;
+    const filas = hoja.getRange(desdeFila, c.desde, ultima - desdeFila, c.hasta - c.desde + 1).getDisplayValues();
+    for (let r = 0; r < filas.length; r++) {
+      if (filaVacia(filas[r], c)) return { b: b, fila: desdeFila + r };
+    }
+  }
+  return null;
 }
 
 function normPatente(v) { return String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
