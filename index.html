@@ -629,34 +629,30 @@
   }
 
   /* ───── Evitar registros repetidos ───── */
-  // Revisa en la lista guardada en el teléfono (y en lo que se está enviando) si ya existe esa patente.
+  // Solo cuenta como repetido si la patente, el nombre Y el teléfono son los mismos.
+  // (Mismo nombre con otro teléfono, u otro nombre con el mismo teléfono, se agrega sin preguntar.)
+  // Revisa la lista guardada en el teléfono y lo que se está enviando.
   function ultimos8(t) { return String(t || "").replace(/\D/g, "").slice(-8); }
   function buscarDuplicados(d) {
     var idx = leer(CLAVE_INDICE, null), lista = [];
     var n = clave(d.nombre), t = ultimos8(d.telefono);
     function sumar(p, nombre, tel, tel2, empresa) {
-      if (p !== d.patente) return;
-      lista.push({
-        patente: p, nombre: nombre, telefono: tel, empresa: empresa,
-        mismoNombre: !!nombre && clave(nombre) === n,
-        mismoTel: !!t && (ultimos8(tel) === t || ultimos8(tel2) === t)
-      });
+      if (p !== d.patente || !nombre || clave(nombre) !== n) return;
+      if (!t || (ultimos8(tel) !== t && ultimos8(tel2) !== t)) return;
+      lista.push({ patente: p, nombre: nombre, telefono: tel, empresa: empresa });
     }
     if (idx && idx.r) idx.r.forEach(function (r) { sumar(r[0], r[1], r[2], r[3], r[4]); });
     cola().forEach(function (x) { if (x.id !== d.id) sumar(limpiarPatente(x.patente), x.nombre, x.telefono, "", x.empresa); });
-    // Primero los que más se parecen a lo que se está ingresando.
-    lista.sort(function (a, b) { return (b.mismoNombre + b.mismoTel) - (a.mismoNombre + a.mismoTel); });
     return lista;
   }
 
   var pendienteDup = null;
   function preguntarDuplicado(d, dups) {
     pendienteDup = d;
-    var iguales = dups.some(function (x) { return x.mismoNombre || x.mismoTel; });
-    $("dupTitulo").textContent = iguales ? "Estos datos ya están en la PDA" : "Esta patente ya está en la PDA";
-    $("dupSub").textContent = iguales
-      ? "La patente " + d.patente + " ya está registrada con estos datos:"
-      : "La patente " + d.patente + " ya está registrada, pero con otra persona:";
+    $("dupTitulo").textContent = "Estos datos ya están en la PDA";
+    $("dupSub").textContent = dups.length === 1
+      ? "Esta persona ya está registrada con la misma patente y el mismo teléfono:"
+      : "Esta persona ya está registrada " + dups.length + " veces con la misma patente y el mismo teléfono:";
     var box = $("dupLista"); box.innerHTML = "";
     dups.slice(0, 4).forEach(function (x) {
       var it = el("div", "dup-item");
@@ -664,8 +660,6 @@
       var tx = el("div", "txt");
       tx.appendChild(el("b", null, x.nombre || "Sin nombre"));
       tx.appendChild(el("span", null, [x.empresa, telBonitoCorto(x.telefono)].filter(Boolean).join(" · ")));
-      var c = x.mismoNombre && x.mismoTel ? "Mismo nombre y teléfono" : x.mismoNombre ? "Mismo nombre" : x.mismoTel ? "Mismo teléfono" : "";
-      if (c) { tx.appendChild(document.createElement("br")); tx.appendChild(el("span", "coincide", c)); }
       it.appendChild(tx);
       box.appendChild(it);
     });
